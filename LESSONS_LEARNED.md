@@ -1,5 +1,17 @@
 # Lessons Learned
 
+## 2026-12-01 — Live canary reported Google's reCAPTCHA page as a breakage (#51)
+
+**Symptom:** Nightly canary failed on 2026-11-16 and 2026-11-23 with `#ytts-panel` not found, then
+passed again without any change.
+**Root cause:** The runner's IP got Google's "unusual traffic" reCAPTCHA page under the watch URL.
+The canary only recognised YouTube's "confirm you're not a bot" message, so it waited for a card on
+a page that was not YouTube.
+**Fix:** `tests/live/blocked.mjs` recognises both block pages (and a `/sorry/` redirect) and the
+canary skips; `tests/canary-blocked.spec.mjs` rebuilds the pages from the failure report.
+**Prevention:** Before reading a canary failure as a YouTube change, open the report's screenshot.
+A failure where the card never appears is first a question of what page was served.
+
 ## 2026-11-13 — Chapter headings missing with the view-model transcript panel (#45)
 
 **Symptom:** Live canary: 0 chapter headings in the card for a video with 21 chapters; segments fine.
