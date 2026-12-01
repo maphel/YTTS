@@ -72,7 +72,8 @@ entry, same isolated world) and `lib.js` → `i18n.js` → `popup.js` in `popup.
    `npm run locales` after changing `extDescription` or `actionTitle`. Transcript text gets
    `dir="auto"`, time chips `dir="ltr"`.
 10. **Everything read from `chrome.storage` is validated** (`normalizeSettings`).
-11. **A live-canary skip means YouTube delivered no transcript data; a failure means it did and
+11. **A live-canary skip means YouTube delivered no transcript data (or a block page instead of
+    the watch page); a failure means it did and
     YTTS did not show it.** The canary decides this without YTTS's selectors (button by
     accessible name, data from the `get_panel` / `get_transcript` responses). Keep that control
     independent of the code under test.

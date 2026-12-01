@@ -4,13 +4,18 @@
 
 **Symptom:** Nightly canary failed on 2026-11-16 and 2026-11-23 with `#ytts-panel` not found, then
 passed again without any change.
-**Root cause:** The runner's IP got Google's "unusual traffic" reCAPTCHA page under the watch URL.
+**Root cause:** On 2026-11-23 (confirmed from the report's traces) the watch URL answered 302 to
+`google.com/sorry/index` (HTTP 429), Google's "unusual traffic" reCAPTCHA page for the runner's IP.
 The canary only recognised YouTube's "confirm you're not a bot" message, so it waited for a card on
-a page that was not YouTube.
-**Fix:** `tests/live/blocked.mjs` recognises both block pages (and a `/sorry/` redirect) and the
-canary skips; `tests/canary-blocked.spec.mjs` rebuilds the pages from the failure report.
-**Prevention:** Before reading a canary failure as a YouTube change, open the report's screenshot.
-A failure where the card never appears is first a question of what page was served.
+a page that was not YouTube. 2026-11-16 showed the same symptom; its report had expired, so the
+same cause is assumed, not verified.
+**Fix:** `tests/live/blocked.mjs` recognises the `/sorry/` redirect (and the same page without a
+redirect, where YouTube's app is absent) and the canary skips; `tests/canary-blocked.spec.mjs`
+rebuilds the redirect and the page from the failure report.
+**Prevention:** Before reading a canary failure as a YouTube change, open the report's screenshot
+and the trace's network log within the 14 days the artifact is kept. A failure where the card never
+appears is first a question of what page was served. The page text can mislead: the block page
+prints the watch URL although the browser is on `google.com`.
 
 ## 2026-11-13 — Chapter headings missing with the view-model transcript panel (#45)
 
