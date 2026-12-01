@@ -19,7 +19,7 @@ popup. Vanilla JavaScript classic scripts, no build step, no runtime dependencie
 | `extension/icons/`, `extension/THIRD_PARTY_NOTICES.md`, `extension/licenses/` | Icons (16–128 px PNG rendered by `npm run icons` from `icon.svg`; the 128 px store icon keeps 96 × 96 artwork + 16 px padding) and Material Icons attribution (Apache-2.0) |
 | `tests/unit/*.test.mjs` | `node:test` unit tests for `lib.js` and `i18n.js`, loaded through `node:vm` like the browser runs them |
 | `tests/extension.spec.mjs`, `tests/popup.spec.mjs` | Playwright e2e against a YouTube-like fixture (Trusted Types CSP, both segment variants, side-rail and single-column layouts, delayed `video-id`) and the popup with a stubbed `chrome` |
-| `tests/live/` | Live canary: the real unpacked extension in Chromium against youtube.com (`npm run test:live`, own config) |
+| `tests/live/` | Live canary: the real unpacked extension in Chromium against youtube.com (`npm run test:live`, own config). `blocked.mjs` recognises bot-check and reCAPTCHA pages so the canary skips; `tests/canary-blocked.spec.mjs` tests it against rebuilt pages |
 | `tests/playwright.config.mjs` | E2E config (ignores `tests/live/`) |
 | `scripts/check.mjs` | Static checks: syntax, manifest, icons, versions (manifest/package/lock), script load order, `_locales` in sync |
 | `scripts/locales.mjs` | Generates/verifies `_locales` from `i18n.js` |
@@ -72,7 +72,8 @@ entry, same isolated world) and `lib.js` → `i18n.js` → `popup.js` in `popup.
    `npm run locales` after changing `extDescription` or `actionTitle`. Transcript text gets
    `dir="auto"`, time chips `dir="ltr"`.
 10. **Everything read from `chrome.storage` is validated** (`normalizeSettings`).
-11. **A live-canary skip means YouTube delivered no transcript data; a failure means it did and
+11. **A live-canary skip means YouTube delivered no transcript data (or a block page instead of
+    the watch page); a failure means it did and
     YTTS did not show it.** The canary decides this without YTTS's selectors (button by
     accessible name, data from the `get_panel` / `get_transcript` responses). Keep that control
     independent of the code under test.

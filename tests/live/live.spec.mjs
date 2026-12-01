@@ -4,6 +4,7 @@
 // depends on YouTube's availability.
 import { test as base, expect, chromium } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { blockedReason } from './blocked.mjs';
 
 const extensionPath = fileURLToPath(new URL('../../extension/', import.meta.url));
 
@@ -48,8 +49,9 @@ const test = base.extend({
   },
 });
 
-// YouTube may show an EU consent dialog or, from data-centre IPs, a bot check. The dialog is
-// dismissed; a consent redirect or a bot check skips the run instead of reporting a breakage.
+// YouTube may show an EU consent dialog or, from data-centre IPs, a bot check or Google's
+// reCAPTCHA page. The dialog is dismissed; a consent redirect or a block page (blocked.mjs)
+// skips the run instead of reporting a breakage.
 async function openWatchPage(page, videoId) {
   await page.goto(`https://www.youtube.com/watch?v=${videoId}`, { waitUntil: 'domcontentloaded' });
   test.skip(page.url().includes('consent.'), 'YouTube redirected to a consent page.');
@@ -58,8 +60,8 @@ async function openWatchPage(page, videoId) {
   try {
     await consent.first().click({ timeout: 5_000 });
   } catch { /* no consent dialog */ }
-  const botCheck = await page.getByText(/confirm you.re not a bot/i).count();
-  test.skip(botCheck > 0, 'YouTube asked for a bot check from this IP; cannot judge the extension.');
+  const blocked = await blockedReason(page);
+  test.skip(blocked !== '', `${blocked}; cannot judge the extension.`);
   await page.evaluate(() => document.querySelector('video')?.pause());
 }
 
