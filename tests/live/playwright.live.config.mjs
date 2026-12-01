@@ -8,7 +8,8 @@ export default defineConfig({
   retries: 1, // one retry absorbs a slow YouTube response; a real breakage fails twice
   timeout: 120_000,
   expect: { timeout: 15_000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: '../../playwright-report' }]],
+  // skip-reporter: why a test was skipped, in the log and in the GitHub step summary (#54).
+  reporter: [['list'], ['./skip-reporter.mjs'], ['html', { open: 'never', outputFolder: '../../playwright-report' }]],
   use: {
     headless: true,
     trace: 'retain-on-failure',
