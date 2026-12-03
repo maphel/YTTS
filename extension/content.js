@@ -369,13 +369,49 @@
       if (video) video.currentTime = Number(seg.dataset.sec);
     });
 
+    // The control the pointer last focused, if it still has focus. After clicking a line, Space
+    // is still YouTube's play/pause, as everywhere on the page; only a control reached by
+    // keyboard takes Space itself. :focus-visible cannot tell the two apart here: Chromium
+    // turns it on for the focused element as soon as any key is pressed.
+    let pointerFocused = null;
+    const control = (node) => node.closest?.('button, [data-sec]') ?? null;
+    panel.addEventListener('pointerdown', (e) => {
+      const pressed = control(e.target);
+      pointerFocused = pressed;
+      // A press that did not move focus there (focus is set after this event) is not a focus.
+      setTimeout(() => {
+        if (pointerFocused === pressed && document.activeElement !== pressed) pointerFocused = null;
+      });
+    }, true);
+    panel.addEventListener('focusout', (e) => {
+      if (e.target === pointerFocused) pointerFocused = null;
+    });
+    const spaceIsOurs = (e) => {
+      const focused = control(e.target);
+      return e.key === ' ' && focused !== null && focused !== pointerFocused;
+    };
+
     // Keyboard activation for the span-based sentences of the "Text" view.
     body.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('span[data-sec]')) {
+      if (!e.target.matches?.('span[data-sec]')) return;
+      if (e.key === 'Enter') {
         e.preventDefault();
         e.target.click();
+      } else if (spaceIsOurs(e)) {
+        e.preventDefault(); // no page scroll, also while the key repeats
+        if (!e.repeat) e.target.click(); // like a button: once per press
       }
     });
+
+    // YouTube plays or pauses on Space from a bubble-phase listener on `document`, also while a
+    // button has focus, and cancels the key, so the browser never clicks that button (#56).
+    // For a control reached by keyboard, keep Space from reaching YouTube. The browser's own
+    // click stays a trusted event, which consent and Copy require.
+    for (const type of ['keydown', 'keyup']) {
+      panel.addEventListener(type, (e) => {
+        if (spaceIsOurs(e)) e.stopPropagation();
+      });
+    }
 
     return panel;
   }

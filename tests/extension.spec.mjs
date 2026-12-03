@@ -104,6 +104,16 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8">
   }
   Object.defineProperty(video, 'duration', { value: state.duration ?? 60 });
   Object.defineProperty(video, 'currentTime', { get: () => state.seek, set: (value) => { state.seek = value; } });
+  // Like youtube.com (#56): Space plays or pauses from a listener on document, also while a
+  // button has focus, and the key is cancelled, so the browser never clicks that button.
+  state.playToggles = 0;
+  for (const type of ['keydown', 'keyup']) {
+    document.addEventListener(type, (event) => {
+      if (event.key !== ' ') return;
+      event.preventDefault();
+      if (type === 'keydown') state.playToggles++;
+    });
+  }
   const first = [
     ['chapter', 'Kapitel eins'], ['0:00', 'Hallo'], ['0:04', 'Welt.'],
     ['0:08', 'Noch ein Satz.'], ['chapter', 'Kapitel zwei'], ['0:15', 'Zum Schluss.'],
@@ -204,13 +214,15 @@ async function setup(page, options = {}) {
       const entries = Object.fromEntries(Object.entries(changes).map(([key, newValue]) => [key, { newValue }]));
       for (const listener of listeners) listener(entries, 'sync');
     };
+    const realClipboard = navigator.clipboard;
+    window.fixture.readClipboard = () => realClipboard.readText();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async (text) => {
         if (options.clipboardFailure) throw new Error('Permission denied');
         window.fixture.copied = text;
       },
     } });
-    document.execCommand = () => false;
+    if (!options.realExecCommand) document.execCommand = () => false;
   }, options);
   await page.addInitScript({ path: libPath });
   await page.addInitScript({ path: i18nPath });
@@ -487,6 +499,84 @@ test('keyboard loads and opens the transcript and seeks from a raw segment', asy
   await expect.poll(() => page.evaluate(() => fixture.seek)).toBe(4);
 });
 
+test('Space activates the card\'s controls instead of YouTube\'s play/pause (#56)', async ({ page }) => {
+  await setup(page);
+  const toggle = page.locator('.ytts-chevron');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // Consent and Copy only accept a trusted click: Space must reach the button as a real key.
+  await page.locator('.ytts-load').focus();
+  await page.keyboard.press('Space');
+  await ready(page);
+  await page.locator('.ytts-seg').nth(1).focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => fixture.seek)).toBe(4);
+  await page.locator('.ytts-copy').focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.ytts-copy')).toHaveText('Kopiert');
+  // The Text view's sentences are spans the card activates itself.
+  await page.evaluate(() => fixture.updateSettings({ view: 'text' }));
+  const sentence = page.locator('.ytts-s').last();
+  const sec = Number(await sentence.getAttribute('data-sec'));
+  expect(sec).not.toBe(4);
+  await sentence.focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => fixture.seek)).toBe(sec);
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(0);
+  // Holding the key seeks once, like a button, and still does not reach YouTube.
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  expect(await page.evaluate(() => [fixture.seek, fixture.playToggles])).toEqual([sec, 0]);
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(0);
+
+  // Outside the card Space stays YouTube's: it toggles playback and clicks nothing.
+  await page.locator('ytd-video-description-transcript-section-renderer button').focus();
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(1);
+  expect(await page.evaluate(() => fixture.opens)).toBe(1);
+});
+
+test('after a mouse click on a control, Space is still YouTube\'s play/pause (#56)', async ({ page }) => {
+  await setup(page, { settings: { expandedByDefault: true } });
+  await activateAndWait(page);
+  const state = () => page.evaluate(() => [fixture.seek, fixture.playToggles]);
+  const line = page.locator('.ytts-seg').nth(1);
+  await line.click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 1]); // paused or played; did not seek again
+  // Reached by keyboard, the same line takes Space itself.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(line).toBeFocused();
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([4, 1]);
+  // Clicking the line that already has keyboard focus hands Space back to YouTube.
+  await line.click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 2]);
+
+  await page.evaluate(() => fixture.updateSettings({ view: 'text' }));
+  await page.locator('.ytts-s').last().click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 3]);
+
+  const toggle = page.locator('.ytts-chevron');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect((await state())[1]).toBe(4);
+});
+
 test('SPA navigation clears stale copy and loads the new transcript without asking again', async ({ page }) => {
   await setup(page);
   await activateAndWait(page);
@@ -635,6 +725,26 @@ test('keeps a native transcript open when the user already opened it', async ({ 
   await activateAndWait(page);
   await expect(page.locator(nativePanel)).toHaveAttribute('visibility', expanded);
   expect(await page.evaluate(() => fixture.opens)).toBe(0);
+});
+
+test('falls back to a hidden textarea when the Clipboard API refuses, restoring focus and selection', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read'], { origin: 'https://www.youtube.com' });
+  await setup(page, { clipboardFailure: true, realExecCommand: true });
+  await activateAndWait(page);
+  await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('ytd-video-description-transcript-section-renderer button'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  const copy = page.locator('.ytts-copy');
+  await copy.focus();
+  await page.keyboard.press('Enter');
+  await expect(copy).toHaveText('Kopiert');
+  expect(await page.evaluate(() => fixture.readClipboard())).toBe(plainText);
+  await expect(copy).toBeFocused();
+  await expect(page.locator('textarea')).toHaveCount(0);
+  expect(await page.evaluate(() => getSelection().toString())).toBe('Transkript anzeigen');
 });
 
 test('reports clipboard failure and restores keyboard focus', async ({ page }) => {

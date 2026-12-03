@@ -88,7 +88,18 @@ async function waitForTranscript(page) {
   await expect(page.locator('#ytts-panel')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#ytts-panel .ytts-copy')).toBeDisabled();
   const toggle = page.locator('#ytts-panel .ytts-chevron');
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+    // By keyboard: YouTube takes Space in a listener on document, and the card has to keep it
+    // for its own controls (#56). If YouTube changes how it listens, this is where it shows.
+    // Retried because YouTube moves focus while the page settles.
+    await expect(async () => {
+      await toggle.focus();
+      await expect(toggle).toBeFocused({ timeout: 1_000 });
+      await page.keyboard.press('Space');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await page.evaluate(() => document.querySelector('video')?.pause());
+  }
   await page.locator('#ytts-panel .ytts-load').click();
   try {
     await expect(page.locator('#ytts-panel .ytts-copy')).toBeEnabled({ timeout: 30_000 });
