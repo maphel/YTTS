@@ -9,6 +9,8 @@ All notable changes to YTTS are listed here. The format is based on
 
 ### Fixed
 - With keyboard focus on one of the card's controls, the Space key now activates it: expand and collapse, **Allow transcripts**, **Copy**, and lines and sentences in every view. Before, YouTube took the key and played or paused the video instead; in the Text view it did both. After clicking a control with the mouse, Space still plays or pauses the video.
+- After **Allow transcripts**, keyboard focus stays in the card: it moves to the expand/collapse button instead of being lost. If saving the choice fails, focus returns to **Allow transcripts**.
+- Loading a transcript no longer takes keyboard focus away from where you are, for example while typing in the search box or a comment.
 
 ## 0.2.0 — 2026-11-13
 
