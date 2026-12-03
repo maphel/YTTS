@@ -14,8 +14,11 @@ const VIDEOS = {
   chapters: 'zjkBMFhNj_g', // 1 h talk with chapters
 };
 
+// An open native transcript panel, recognised by its content: YouTube's newer panel ("In this
+// video" with Chapters / Transcript tabs) has no target-id (measured 2026-12-03, #58).
 const NATIVE_TRANSCRIPT_EXPANDED = 'ytd-engagement-panel-section-list-renderer'
-  + '[target-id="engagement-panel-searchable-transcript"][visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]';
+  + '[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]'
+  + ':has(ytd-transcript-segment-renderer, transcript-segment-view-model)';
 
 const test = base.extend({
   // Extensions need a persistent context; Playwright's bundled Chromium runs them headless.
