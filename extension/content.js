@@ -203,20 +203,27 @@
   // wherever the user was: in the card, the search box or a comment (#59). Hand focus straight
   // back while that panel is open. Returns the function that stops doing so.
   function keepFocusOutOfNativePanel() {
+    // Only the transcript panel: comments or chapters the user opens meanwhile keep their focus.
+    // YouTube's newer transcript panel has no name (measured 2026-12-03: every other panel has a
+    // target-id) and is only recognisable by its segments, which may not be rendered yet: a
+    // nameless panel that this load opened counts too.
+    const openBefore = new Set(document.querySelectorAll(`${NATIVE_PANEL_SEL}[visibility="${EXPANDED}"]`));
+    const isOurs = (native) => native === transcriptPanel()
+      || (!native.getAttribute('target-id') && !native.getAttribute('identifier') && !openBefore.has(native));
     let leftByPointer = false;
     const onFocusOut = (e) => { leftByPointer = e.target === pointerFocused; };
     const onFocusIn = (e) => {
       const native = e.target.closest?.(NATIVE_PANEL_SEL);
       const from = e.relatedTarget;
-      if (!native || native.contains(from)) return;
+      if (!native || native.contains(from) || !isOurs(native)) return;
       if (from instanceof HTMLElement && from.isConnected) {
         const byPointer = leftByPointer; // focus() below fires focusout again
         from.focus({ preventScroll: true });
         // Still a focus the pointer made: Space stays YouTube's play/pause (#56).
         if (byPointer) pointerFocused = from;
-      } else {
-        e.target.blur();
       }
+      // Nothing had focus, or it cannot take focus any more: not inside an invisible panel.
+      if (native.contains(document.activeElement)) e.target.blur();
     };
     document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('focusin', onFocusIn, true);

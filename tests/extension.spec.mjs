@@ -154,7 +154,10 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8">
     if (!state.failLoad) setTimeout(populate, state.delay);
     // Like youtube.com (#59): the opened panel moves focus to its title. Closing the panel
     // hides the title, and focus falls back to <body>.
-    setTimeout(() => panel.querySelector('#title').focus(), state.delay);
+    setTimeout(() => {
+      panel.querySelector('#title').focus();
+      state.focusAfterOpen = document.activeElement.id || document.activeElement.tagName;
+    }, state.delay);
   });
   panel.querySelector('button').addEventListener('click', () => {
     panel.setAttribute('visibility', '${hidden}');
@@ -599,16 +602,47 @@ test('loading a transcript leaves focus and the caret where the user is typing (
   await page.keyboard.press('ArrowLeft');
   await page.addStyleTag({ path: cssPath });
   await ready(page);
-  expect(await page.evaluate(() => fixture.opens)).toBe(1);
+  // The panel took focus while the user was in the field, and it came straight back.
+  expect(await page.evaluate(() => [fixture.opens, fixture.focusAfterOpen])).toEqual([1, 'search']);
   await expect(page.locator('#search')).toBeFocused();
   await page.keyboard.type('X');
   await expect(page.locator('#search')).toHaveValue('abXc');
 
-  // Nothing had focus: it must not end up inside the invisible panel either.
-  await page.evaluate(() => { document.activeElement.blur(); fixture.navigate('second'); });
+  // Another panel the user opens while a transcript loads keeps the focus it is given.
+  await page.evaluate(() => {
+    const comments = document.createElement('ytd-engagement-panel-section-list-renderer');
+    comments.setAttribute('target-id', 'engagement-panel-comments-section');
+    comments.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+    comments.append(Object.assign(document.createElement('input'), { id: 'comment' }));
+    document.body.append(comments);
+    fixture.navigate('third');
+  });
+  await expect.poll(() => page.evaluate(() => fixture.opens)).toBe(2);
+  await page.locator('#comment').focus();
+  await ready(page);
+  await expect(page.locator('.ytts-seg').first()).toContainText('Das dritte Video.');
+  await expect(page.locator('#comment')).toBeFocused();
+  // So does a panel that only carries YouTube's other naming attribute.
+  // It opens after the load started, like the nameless transcript panel does.
+  await page.evaluate(() => fixture.navigate('first'));
+  await expect.poll(() => page.evaluate(() => fixture.opens)).toBe(3);
+  await page.evaluate(() => {
+    const chapters = document.createElement('ytd-engagement-panel-section-list-renderer');
+    chapters.setAttribute('identifier', 'engagement-panel-macro-markers-description-chapters');
+    chapters.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+    chapters.append(Object.assign(document.createElement('input'), { id: 'chapter' }));
+    document.body.append(chapters);
+  });
+  await page.locator('#chapter').focus();
+  await ready(page);
+  await expect(page.locator('.ytts-seg').first()).toContainText('Hallo');
+  await expect(page.locator('#chapter')).toBeFocused();
+
+  // Nothing had focus: it must not sit inside the invisible panel while that is open.
+  await page.evaluate(() => { document.activeElement.blur(); fixture.focusAfterOpen = ''; fixture.navigate('second'); });
   await expect(page.locator('.ytts-seg').first()).toContainText('Ein anderes Video.');
   await ready(page);
-  expect(await page.evaluate(() => document.activeElement.tagName)).toBe('BODY');
+  expect(await page.evaluate(() => fixture.focusAfterOpen)).toBe('BODY');
 });
 
 test('after a mouse click on a control, Space is still YouTube\'s play/pause (#56)', async ({ page }) => {
