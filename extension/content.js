@@ -141,6 +141,9 @@
     render();
   });
 
+  // The card's control the pointer last focused, if it still has focus; see buildPanel().
+  let pointerFocused = null;
+
   // ---------- scraping YouTube's native transcript panel ----------
 
   function transcriptPanel() {
@@ -195,6 +198,41 @@
       ?? document.querySelector('video')?.duration;
   }
 
+  // YouTube moves focus to the transcript panel's title when the panel opens. The panel this
+  // script opens is invisible and closed again right away, which would leave focus on <body>,
+  // wherever the user was: in the card, the search box or a comment (#59). Hand focus straight
+  // back while that panel is open. Returns the function that stops doing so.
+  function keepFocusOutOfNativePanel() {
+    // Only the transcript panel: comments or chapters the user opens meanwhile keep their focus.
+    // YouTube's newer transcript panel has no name (measured 2026-12-03: every other panel has a
+    // target-id) and is only recognisable by its segments, which may not be rendered yet: a
+    // nameless panel that this load opened counts too.
+    const openBefore = new Set(document.querySelectorAll(`${NATIVE_PANEL_SEL}[visibility="${EXPANDED}"]`));
+    const isOurs = (native) => native === transcriptPanel()
+      || (!native.getAttribute('target-id') && !native.getAttribute('identifier') && !openBefore.has(native));
+    let leftByPointer = false;
+    const onFocusOut = (e) => { leftByPointer = e.target === pointerFocused; };
+    const onFocusIn = (e) => {
+      const native = e.target.closest?.(NATIVE_PANEL_SEL);
+      const from = e.relatedTarget;
+      if (!native || native.contains(from) || !isOurs(native)) return;
+      if (from instanceof HTMLElement && from.isConnected) {
+        const byPointer = leftByPointer; // focus() below fires focusout again
+        from.focus({ preventScroll: true });
+        // Still a focus the pointer made: Space stays YouTube's play/pause (#56).
+        if (byPointer) pointerFocused = from;
+      }
+      // Nothing had focus, or it cannot take focus any more: not inside an invisible panel.
+      if (native.contains(document.activeElement)) e.target.blur();
+    };
+    document.addEventListener('focusout', onFocusOut, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      document.removeEventListener('focusout', onFocusOut, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
+  }
+
   async function scrapeTranscript(prevSignature, signal, videoId) {
     if (document.querySelector('ytd-watch-flexy[video-id]')) {
       // Best effort: if YouTube ever leaves video-id stale, a stale button still only reopens the
@@ -213,6 +251,7 @@
       && segSignature() !== prevSignature;
 
     if (!wasOpen) document.documentElement.classList.add('ytts-busy');
+    const releaseFocus = wasOpen ? () => {} : keepFocusOutOfNativePanel();
     try {
       if (!wasOpen) btn.click();
 
@@ -248,6 +287,7 @@
           await sleep(300);
         } finally {
           document.documentElement.classList.remove('ytts-busy');
+          releaseFocus();
         }
       }
     }
@@ -373,7 +413,7 @@
     // is still YouTube's play/pause, as everywhere on the page; only a control reached by
     // keyboard takes Space itself. :focus-visible cannot tell the two apart here: Chromium
     // turns it on for the focused element as soon as any key is pressed.
-    let pointerFocused = null;
+    pointerFocused = null;
     const control = (node) => node.closest?.('button, [data-sec]') ?? null;
     panel.addEventListener('pointerdown', (e) => {
       const pressed = control(e.target);
@@ -450,6 +490,8 @@
   }
 
   let rendered = { items: null, view: null };
+  // Focus waits on the expand button while the consent button is disabled for saving.
+  let consentFocusParked = false;
 
   function chapterEl(it) {
     return el('h3', { className: 'ytts-chapter', dir: 'auto', textContent: it.title });
@@ -523,6 +565,20 @@
       && body.childElementCount) return;
     rendered = { items: state.items, view: settings.view };
 
+    // Rebuilding the body removes the consent button. If it had focus, focus would fall back to
+    // <body> and a keyboard user would have to tab into the card again (#59): hand it to the
+    // expand button, or back to the new consent button once that can be used.
+    const active = document.activeElement;
+    const loadHadFocus = body.contains(active) && active.classList.contains('ytts-load');
+    const parked = consentFocusParked && active === chevron;
+    const byPointer = pointerFocused === active;
+    const focus = (target) => {
+      target.focus({ preventScroll: true });
+      // Still a focus the pointer made: Space stays YouTube's play/pause (#56).
+      if (byPointer) pointerFocused = target;
+    };
+    consentFocusParked = false;
+
     body.replaceChildren();
     if (!state.consent) {
       const load = el('button', {
@@ -540,8 +596,13 @@
         disclosure.append(error);
       }
       body.append(disclosure);
+      if (loadHadFocus || parked) {
+        consentFocusParked = load.disabled;
+        focus(load.disabled ? chevron : load);
+      }
       return;
     }
+    if (loadHadFocus) focus(chevron);
     if (state.error || !state.items) {
       body.append(el('div', {
         className: 'ytts-status',

@@ -1,5 +1,21 @@
 # Lessons Learned
 
+## 2026-12-03 — Loading a transcript took keyboard focus away (#59)
+
+**Symptom:** After **Allow transcripts** by keyboard, focus was on `<body>`. The first fix (focus
+the expand button when the consent button is removed) passed in the fixture and did nothing on
+youtube.com.
+**Root cause:** Two causes. The card removed its focused button, and YouTube focuses the transcript
+panel's title when the panel opens. The panel YTTS opens is invisible and closed again, so focus
+ended on `<body>` on every transcript load, from wherever it was, a search box included. The
+fixture's panel never took focus.
+**Fix:** While the panel YTTS opened is open, focus entering it is handed straight back
+(`keepFocusOutOfNativePanel`); the card passes focus on when it removes its consent button. The
+fixture's panel now focuses its title like YouTube's.
+**Prevention:** A fix for behaviour on youtube.com is not done when the fixture is green: run it
+against the real page before the PR. Opening YouTube's own UI has side effects beyond the DOM that
+is scraped (focus here); when the fixture opens something, give it those side effects.
+
 ## 2026-12-03 — Space on the card's buttons played the video instead (#56)
 
 **Symptom:** On youtube.com Space did not expand the card, allow transcripts, copy or seek; the

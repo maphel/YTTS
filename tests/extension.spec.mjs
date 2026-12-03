@@ -19,7 +19,7 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8">
 <video class="html5-main-video"></video><div id="secondary-inner"></div>
 <ytd-video-description-transcript-section-renderer><button>Transkript anzeigen</button></ytd-video-description-transcript-section-renderer>
 <ytd-engagement-panel-section-list-renderer target-id="engagement-panel-searchable-transcript" visibility="${hidden}">
-<div id="visibility-button"><button>Schließen</button></div><div id="segments"></div>
+<div id="visibility-button"><button>Schließen</button></div><h2 id="title" tabindex="-1">Transkript</h2><div id="segments"></div>
 </ytd-engagement-panel-section-list-renderer>
 <script>
 (() => {
@@ -152,6 +152,12 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8">
     panel.setAttribute('visibility', '${expanded}');
     state.setRailOpen?.(true);
     if (!state.failLoad) setTimeout(populate, state.delay);
+    // Like youtube.com (#59): the opened panel moves focus to its title. Closing the panel
+    // hides the title, and focus falls back to <body>.
+    setTimeout(() => {
+      panel.querySelector('#title').focus();
+      state.focusAfterOpen = document.activeElement.id || document.activeElement.tagName;
+    }, state.delay);
   });
   panel.querySelector('button').addEventListener('click', () => {
     panel.setAttribute('visibility', '${hidden}');
@@ -540,6 +546,103 @@ test('Space activates the card\'s controls instead of YouTube\'s play/pause (#56
   await page.keyboard.press('Space');
   expect(await page.evaluate(() => fixture.playToggles)).toBe(1);
   expect(await page.evaluate(() => fixture.opens)).toBe(1);
+});
+
+test('keyboard focus moves to the expand button when Allow transcripts disappears (#59)', async ({ page }) => {
+  await setup(page, { settings: { expandedByDefault: true } });
+  const toggle = page.locator('.ytts-chevron');
+  await page.locator('.ytts-load').focus();
+  await page.keyboard.press('Enter');
+  await ready(page);
+  await expect(toggle).toBeFocused();
+  // The card still has keyboard focus: Space is the card's, not YouTube's.
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(0);
+});
+
+test('keyboard focus returns to Allow transcripts when saving the choice fails (#59)', async ({ page }) => {
+  await setup(page, { failConsentSave: true, settings: { expandedByDefault: true } });
+  const load = page.locator('.ytts-load');
+  await load.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Speichern fehlgeschlagen. Bitte erneut versuchen.')).toBeVisible();
+  await expect(load).toBeFocused();
+  await page.evaluate(() => { fixture.failConsentSave = false; });
+  await page.keyboard.press('Space');
+  await ready(page);
+  await expect(page.locator('.ytts-chevron')).toBeFocused();
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(0);
+});
+
+test('after a mouse click on Allow transcripts, Space is still YouTube\'s play/pause (#59)', async ({ page }) => {
+  await setup(page, { settings: { expandedByDefault: true } });
+  const toggle = page.locator('.ytts-chevron');
+  await page.locator('.ytts-load').click();
+  await ready(page);
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(1);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('loading a transcript leaves focus and the caret where the user is typing (#59)', async ({ page }) => {
+  await setup(page, { delay: 300 });
+  await page.evaluate(() => {
+    localStorage.setItem('fixture-ytts-local', JSON.stringify({ transcriptConsent: true }));
+  });
+  // Consent is stored: the reload loads the transcript right away, while the user types.
+  await page.reload();
+  await page.evaluate(() => {
+    const search = Object.assign(document.createElement('input'), { id: 'search' });
+    document.body.append(search);
+    search.focus();
+  });
+  await page.keyboard.type('abc');
+  await page.keyboard.press('ArrowLeft');
+  await page.addStyleTag({ path: cssPath });
+  await ready(page);
+  // The panel took focus while the user was in the field, and it came straight back.
+  expect(await page.evaluate(() => [fixture.opens, fixture.focusAfterOpen])).toEqual([1, 'search']);
+  await expect(page.locator('#search')).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(page.locator('#search')).toHaveValue('abXc');
+
+  // Another panel the user opens while a transcript loads keeps the focus it is given.
+  await page.evaluate(() => {
+    const comments = document.createElement('ytd-engagement-panel-section-list-renderer');
+    comments.setAttribute('target-id', 'engagement-panel-comments-section');
+    comments.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+    comments.append(Object.assign(document.createElement('input'), { id: 'comment' }));
+    document.body.append(comments);
+    fixture.navigate('third');
+  });
+  await expect.poll(() => page.evaluate(() => fixture.opens)).toBe(2);
+  await page.locator('#comment').focus();
+  await ready(page);
+  await expect(page.locator('.ytts-seg').first()).toContainText('Das dritte Video.');
+  await expect(page.locator('#comment')).toBeFocused();
+  // So does a panel that only carries YouTube's other naming attribute.
+  // It opens after the load started, like the nameless transcript panel does.
+  await page.evaluate(() => fixture.navigate('first'));
+  await expect.poll(() => page.evaluate(() => fixture.opens)).toBe(3);
+  await page.evaluate(() => {
+    const chapters = document.createElement('ytd-engagement-panel-section-list-renderer');
+    chapters.setAttribute('identifier', 'engagement-panel-macro-markers-description-chapters');
+    chapters.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED');
+    chapters.append(Object.assign(document.createElement('input'), { id: 'chapter' }));
+    document.body.append(chapters);
+  });
+  await page.locator('#chapter').focus();
+  await ready(page);
+  await expect(page.locator('.ytts-seg').first()).toContainText('Hallo');
+  await expect(page.locator('#chapter')).toBeFocused();
+
+  // Nothing had focus: it must not sit inside the invisible panel while that is open.
+  await page.evaluate(() => { document.activeElement.blur(); fixture.focusAfterOpen = ''; fixture.navigate('second'); });
+  await expect(page.locator('.ytts-seg').first()).toContainText('Ein anderes Video.');
+  await ready(page);
+  expect(await page.evaluate(() => fixture.focusAfterOpen)).toBe('BODY');
 });
 
 test('after a mouse click on a control, Space is still YouTube\'s play/pause (#56)', async ({ page }) => {
