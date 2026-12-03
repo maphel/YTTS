@@ -523,6 +523,13 @@ test('Space activates the card\'s controls instead of YouTube\'s play/pause (#56
   await sentence.focus();
   await page.keyboard.press('Space');
   await expect.poll(() => page.evaluate(() => fixture.seek)).toBe(sec);
+  expect(await page.evaluate(() => fixture.playToggles)).toBe(0);
+  // Holding the key seeks once, like a button, and still does not reach YouTube.
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  expect(await page.evaluate(() => [fixture.seek, fixture.playToggles])).toEqual([sec, 0]);
   await toggle.focus();
   await page.keyboard.press('Space');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -533,6 +540,41 @@ test('Space activates the card\'s controls instead of YouTube\'s play/pause (#56
   await page.keyboard.press('Space');
   expect(await page.evaluate(() => fixture.playToggles)).toBe(1);
   expect(await page.evaluate(() => fixture.opens)).toBe(1);
+});
+
+test('after a mouse click on a control, Space is still YouTube\'s play/pause (#56)', async ({ page }) => {
+  await setup(page, { settings: { expandedByDefault: true } });
+  await activateAndWait(page);
+  const state = () => page.evaluate(() => [fixture.seek, fixture.playToggles]);
+  const line = page.locator('.ytts-seg').nth(1);
+  await line.click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 1]); // paused or played; did not seek again
+  // Reached by keyboard, the same line takes Space itself.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(line).toBeFocused();
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([4, 1]);
+  // Clicking the line that already has keyboard focus hands Space back to YouTube.
+  await line.click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 2]);
+
+  await page.evaluate(() => fixture.updateSettings({ view: 'text' }));
+  await page.locator('.ytts-s').last().click();
+  await page.evaluate(() => { fixture.seek = 0; });
+  await page.keyboard.press('Space');
+  expect(await state()).toEqual([0, 3]);
+
+  const toggle = page.locator('.ytts-chevron');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect((await state())[1]).toBe(4);
 });
 
 test('SPA navigation clears stale copy and loads the new transcript without asking again', async ({ page }) => {

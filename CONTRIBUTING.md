@@ -58,8 +58,9 @@ Test in a real browser before opening a pull request:
    segment timestamps; the other views use heuristic sentence ranges. Without
    timestamps, copying produces paragraphs in every view. Check the clipboard
    fallback if you change that code.
-3. Expand and collapse using mouse and keyboard. Activate a transcript segment
-   and confirm playback seeks to its timestamp.
+3. Expand and collapse using mouse and keyboard (Enter and Space). Activate a
+   transcript segment and confirm playback seeks to its timestamp. After a mouse
+   click on a segment, Space must still play or pause the video.
 4. Click a related video without reloading the page. Verify the new transcript
    replaces the previous one. Also check a video without a transcript.
 5. Check light and dark themes and all popup settings. Reload the popup to
