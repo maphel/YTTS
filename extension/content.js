@@ -377,6 +377,16 @@
       }
     });
 
+    // YouTube plays or pauses on Space from a listener on `document`, also while a button has
+    // focus, and cancels the key, so the browser never clicks that button (#56). Inside the
+    // card Space belongs to the focused control: keep it from reaching YouTube. The browser's
+    // own click stays a trusted event, which consent and Copy require.
+    for (const type of ['keydown', 'keyup']) {
+      panel.addEventListener(type, (e) => {
+        if (e.key === ' ' && e.target.closest?.('button, [data-sec]')) e.stopPropagation();
+      });
+    }
+
     return panel;
   }
 

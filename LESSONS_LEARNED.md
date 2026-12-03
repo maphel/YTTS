@@ -1,5 +1,17 @@
 # Lessons Learned
 
+## 2026-12-03 — Space on the card's buttons played the video instead (#56)
+
+**Symptom:** On youtube.com Space did not expand the card, allow transcripts, copy or seek; the
+video played or paused. Enter worked. Found in a scripted manual pass, not by the test suite.
+**Root cause:** YouTube handles Space in a listener on `document` and cancels `keydown` and `keyup`,
+also while a button has focus, so the browser never clicks it. The fixture had no such listener, so
+the keyboard test pressed Space successfully.
+**Fix:** The card stops Space on its own controls from propagating (`keydown` and `keyup`); the
+browser's click stays trusted. The fixture now cancels Space on `document` like YouTube.
+**Prevention:** When the fixture and youtube.com disagree, give the fixture YouTube's behaviour
+first, then fix. Page-level key handlers are part of what the fixture has to imitate.
+
 ## 2026-12-01 — Live canary reported Google's reCAPTCHA page as a breakage (#51)
 
 **Symptom:** Nightly canary failed on 2026-11-16 and 2026-11-23 with `#ytts-panel` not found, then

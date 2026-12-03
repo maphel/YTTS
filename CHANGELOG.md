@@ -7,6 +7,9 @@ All notable changes to YTTS are listed here. The format is based on
 
 <!-- Entries go under ### Added / ### Changed / ### Fixed / ### Removed; add only the subsections you need. -->
 
+### Fixed
+- The Space key now works on the card's buttons (expand and collapse, **Allow transcripts**, **Copy** and transcript lines). Before, YouTube took the key and played or paused the video instead; in the Text view it did both.
+
 ## 0.2.0 — 2026-11-13
 
 ### Added
