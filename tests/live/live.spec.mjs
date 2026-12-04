@@ -48,9 +48,16 @@ const test = base.extend({
         ));
       }
     });
+    // The EU cookie dialog can appear seconds after the page (#62). It covers the page and traps
+    // focus, so dismiss it whenever it shows up, before any later action or assertion.
+    await page.addLocatorHandler(cookieDialogButton(page), (button) => button.click());
     await use(page);
   },
 });
+
+const cookieDialogButton = (page) => page
+  .locator('ytd-consent-bump-v2-lightbox button, tp-yt-paper-dialog button')
+  .filter({ hasText: /reject all|accept all/i }).first();
 
 // YouTube may show an EU consent dialog or, from data-centre IPs, a bot check or Google's
 // reCAPTCHA page. The dialog is dismissed; a consent redirect or a block page (blocked.mjs)
@@ -58,11 +65,9 @@ const test = base.extend({
 async function openWatchPage(page, videoId) {
   await page.goto(`https://www.youtube.com/watch?v=${videoId}`, { waitUntil: 'domcontentloaded' });
   test.skip(page.url().includes('consent.'), 'YouTube redirected to a consent page.');
-  const consent = page.locator('ytd-consent-bump-v2-lightbox button, tp-yt-paper-dialog button')
-    .filter({ hasText: /reject all|accept all/i });
   try {
-    await consent.first().click({ timeout: 5_000 });
-  } catch { /* no consent dialog */ }
+    await cookieDialogButton(page).click({ timeout: 5_000 });
+  } catch { /* no consent dialog yet; the handler in the page fixture takes a late one */ }
   const blocked = await blockedReason(page);
   test.skip(blocked !== '', `${blocked}; cannot judge the extension.`);
   await page.evaluate(() => document.querySelector('video')?.pause());
