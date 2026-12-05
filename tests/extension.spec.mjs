@@ -28,6 +28,8 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8">
   const segments = document.querySelector('#segments');
   const open = document.querySelector('ytd-video-description-transcript-section-renderer button');
   const video = document.querySelector('video');
+  // YouTube's newer transcript panel ("In this video") carries no target-id (#65).
+  if (state.namelessPanel) panel.removeAttribute('target-id');
   if (state.modernLayout) {
     const watch = document.createElement('ytd-watch-flexy');
     watch.setAttribute('side-rail-dismissible-panels', '');
@@ -813,13 +815,43 @@ test('missing transcripts show a clear error without enabling copy', async ({ pa
   await expect(page.locator('html')).not.toHaveClass(/ytts-busy/);
 });
 
-test('failed native loading closes the panel and removes the hidden state', async ({ page }) => {
-  await setup(page, { failLoad: true, settings: { expandedByDefault: true } });
-  await activate(page);
-  await expect(page.locator('.ytts-status')).toHaveText('Transkript konnte nicht geladen werden.', { timeout: 20_000 });
-  await expect(page.locator(nativePanel)).toHaveAttribute('visibility', hidden);
-  await expect(page.locator('html')).not.toHaveClass(/ytts-busy/);
-  await expect(page.locator('.ytts-copy')).toBeDisabled();
+for (const namelessPanel of [false, true]) {
+  test(`failed native loading closes the ${namelessPanel ? 'nameless ' : ''}panel and removes the hidden state`, async ({ page }) => {
+    await setup(page, { failLoad: true, namelessPanel, settings: { expandedByDefault: true } });
+    await activate(page);
+    await expect(page.locator(nativePanel)).toHaveAttribute('visibility', expanded);
+    // Invisible for the whole wait, although no segment ever arrives (#65).
+    await expect(page.locator(nativePanel)).toHaveCSS('opacity', '0');
+    await expect(page.locator('.ytts-status')).toHaveText('Transkript konnte nicht geladen werden.', { timeout: 20_000 });
+    await expect(page.locator(nativePanel)).toHaveAttribute('visibility', hidden);
+    await expect(page.locator('html')).not.toHaveClass(/ytts-busy/);
+    await expect(page.locator('.ytts-copy')).toBeDisabled();
+  });
+}
+
+test('the native panel is invisible from the frame it opens, before any segment exists (#65)', async ({ page }) => {
+  await setup(page, { namelessPanel: true, delay: 400, settings: { expandedByDefault: true } });
+  await page.evaluate(() => {
+    const panel = document.querySelector('ytd-engagement-panel-section-list-renderer');
+    fixture.frames = { open: 0, visible: 0 };
+    const sample = () => {
+      if (panel.getAttribute('visibility') === 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED') {
+        fixture.frames.open++;
+        if (getComputedStyle(panel).opacity !== '0') fixture.frames.visible++;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await page.locator('.ytts-load').click();
+  await ready(page);
+  const frames = await page.evaluate(() => fixture.frames);
+  expect(frames.open).toBeGreaterThan(5);
+  expect(frames.visible).toBe(0);
+  // The mark that hides the panel does not outlive the load.
+  await expect(page.locator(nativePanel)).not.toHaveAttribute('data-ytts-scrape');
+  await page.evaluate(() => document.querySelector('ytd-video-description-transcript-section-renderer button').click());
+  await expect(page.locator(nativePanel)).toHaveCSS('opacity', '1');
 });
 
 test('keeps a native transcript open when the user already opened it', async ({ page }) => {

@@ -322,12 +322,10 @@ html[dark] #ytts-panel {
 /* While the extension scrapes YouTube's native transcript panel, make it invisible
    so the user does not see it flash open and closed. It must stay ON-SCREEN:
    YouTube lazy-loads the segment list via IntersectionObserver, so an off-screen
-   panel (left:-10000px) never loads. See LESSONS_LEARNED.md. */
-html.ytts-busy ytd-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]:is(
-  [target-id="engagement-panel-searchable-transcript"],
-  [identifier="engagement-panel-searchable-transcript"],
-  :has(transcript-segment-view-model, ytd-transcript-segment-renderer)
-) {
+   panel (left:-10000px) never loads. See LESSONS_LEARNED.md. content.js marks the
+   panel it opened (#65); a panel the user opens meanwhile stays visible. */
+html.ytts-busy ytd-engagement-panel-section-list-renderer[data-ytts-scrape] {
+
   position: fixed !important;
   left: 0 !important;
   top: 0 !important;
