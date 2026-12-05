@@ -1,5 +1,20 @@
 # Lessons Learned
 
+## 2026-12-05 — YouTube's newer transcript panel flashed on every load and stayed open on failure (#65)
+
+**Symptom:** On each transcript load the native panel was visible for about 0.2 s and moved the
+recommendations by about 180 px. When YouTube delivered no transcript, the panel showed its spinner
+for 15 s and stayed open afterwards. Found by measuring frames on youtube.com, not by a test.
+**Root cause:** "The panel YTTS opened" was guessed in three places (CSS hiding, closing, focus
+hand-back), each from the segments inside the panel. YouTube's newer panel has no `target-id`, so
+without segments nothing recognised it. The fixture's panel always had a `target-id`.
+**Fix:** `trackOpenedPanel()` finds the panel once, when it becomes expanded, and marks it with
+`data-ytts-scrape`; hiding, focus hand-back and closing use the mark. The fixture has a panel
+variant without `target-id`.
+**Prevention:** One fact, one place: when a second piece of code needs to know the same thing,
+share the answer instead of re-deriving it. Do not identify YouTube's elements by content that
+arrives later. Measure what is visible frame by frame; "hidden once loaded" is not "never visible".
+
 ## 2026-12-03 — Loading a transcript took keyboard focus away (#59)
 
 **Symptom:** After **Allow transcripts** by keyboard, focus was on `<body>`. The first fix (focus

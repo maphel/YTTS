@@ -15,6 +15,8 @@
   const OPEN_BTN_SEL = 'ytd-video-description-transcript-section-renderer button';
   const NATIVE_PANEL_SEL = 'ytd-engagement-panel-section-list-renderer';
   const EXPANDED = 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED';
+  // Marks the native panel a load opened; content.css hides a marked panel.
+  const SCRAPE_ATTR = 'data-ytts-scrape';
   const CONSENT_KEY = 'transcriptConsent';
 
   const ICON_COPY = 'M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z';
@@ -198,24 +200,50 @@
       ?? document.querySelector('video')?.duration;
   }
 
+  // The native panel a load opens, found once and marked (#65). Hiding it (content.css), handing
+  // focus back and closing it all go by this mark. The panel cannot be recognised by its content:
+  // YouTube's newer panel ("In this video") has no target-id, and its segments arrive later or,
+  // when YouTube does not deliver, never. Measured 2026-12-05: every other panel has a target-id.
+  function trackOpenedPanel(existing) {
+    const expandedPanels = () => document.querySelectorAll(`${NATIVE_PANEL_SEL}[visibility="${EXPANDED}"]`);
+    const openBefore = new Set(expandedPanels());
+    const mayBeTranscript = (panel) => {
+      const name = panel.getAttribute('target-id') || panel.getAttribute('identifier');
+      return !name || /transcript/i.test(name);
+    };
+    let opened = null;
+    const find = () => {
+      // A transcript panel that was already open (showing the previous video) is reused.
+      opened ??= (openBefore.has(existing) ? existing : null)
+        ?? Array.from(expandedPanels()).find((panel) => !openBefore.has(panel) && mayBeTranscript(panel))
+        ?? null;
+      opened?.setAttribute(SCRAPE_ATTR, '');
+      return opened;
+    };
+    // Mutation observers run before the next paint: the panel is hidden in the frame it opens.
+    const observer = new MutationObserver(find);
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['visibility'] });
+    return {
+      find,
+      release() {
+        observer.disconnect();
+        opened?.removeAttribute(SCRAPE_ATTR);
+      },
+    };
+  }
+
   // YouTube moves focus to the transcript panel's title when the panel opens. The panel this
   // script opens is invisible and closed again right away, which would leave focus on <body>,
   // wherever the user was: in the card, the search box or a comment (#59). Hand focus straight
-  // back while that panel is open. Returns the function that stops doing so.
-  function keepFocusOutOfNativePanel() {
-    // Only the transcript panel: comments or chapters the user opens meanwhile keep their focus.
-    // YouTube's newer transcript panel has no name (measured 2026-12-03: every other panel has a
-    // target-id) and is only recognisable by its segments, which may not be rendered yet: a
-    // nameless panel that this load opened counts too.
-    const openBefore = new Set(document.querySelectorAll(`${NATIVE_PANEL_SEL}[visibility="${EXPANDED}"]`));
-    const isOurs = (native) => native === transcriptPanel()
-      || (!native.getAttribute('target-id') && !native.getAttribute('identifier') && !openBefore.has(native));
+  // back while that panel is open; comments or chapters the user opens meanwhile keep theirs.
+  // Returns the function that stops doing so.
+  function keepFocusOutOf(findPanel) {
     let leftByPointer = false;
     const onFocusOut = (e) => { leftByPointer = e.target === pointerFocused; };
     const onFocusIn = (e) => {
       const native = e.target.closest?.(NATIVE_PANEL_SEL);
       const from = e.relatedTarget;
-      if (!native || native.contains(from) || !isOurs(native)) return;
+      if (!native || native.contains(from) || native !== findPanel()) return;
       if (from instanceof HTMLElement && from.isConnected) {
         const byPointer = leftByPointer; // focus() below fires focusout again
         from.focus({ preventScroll: true });
@@ -250,47 +278,53 @@
     const wasOpen = existing?.getAttribute('visibility') === EXPANDED
       && segSignature() !== prevSignature;
 
-    if (!wasOpen) document.documentElement.classList.add('ytts-busy');
-    const releaseFocus = wasOpen ? () => {} : keepFocusOutOfNativePanel();
+    if (wasOpen) return readSegments(prevSignature, signal);
+
+    document.documentElement.classList.add('ytts-busy');
+    const opened = trackOpenedPanel(existing);
+    const releaseFocus = keepFocusOutOf(opened.find);
     try {
-      if (!wasOpen) btn.click();
-
-      // Wait until segments exist, differ from the previous video's, and stop growing.
-      let last = '';
-      let stableTicks = 0;
-      const ok = await waitFor(() => {
-        const sig = segSignature();
-        if (!sig || sig === prevSignature) { stableTicks = 0; return false; }
-        stableTicks = sig === last ? stableTicks + 1 : 0;
-        last = sig;
-        return stableTicks >= 2;
-      }, 15000, 200, signal);
-      if (!ok) throw new Error('loadFailed');
-
-      const panel = transcriptPanel();
-      const items = parsePanel(panel);
-      if (!items.some((i) => i.type === 'seg')) throw new Error('empty');
-
-      return { items, signature: segSignature() };
+      btn.click();
+      opened.find();
+      return await readSegments(prevSignature, signal);
     } finally {
       // Close our panel on errors and cancelled navigations as well. Scrapes are
       // serialized so this cleanup cannot close a newer video's panel.
-      if (!wasOpen) {
-        try {
-          const panel = transcriptPanel();
-          if (panel?.getAttribute('visibility') === EXPANDED) {
-            const close = panel.querySelector('#visibility-button button');
-            if (close) close.click();
-            else panel.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN');
-          }
-          // Let YouTube finish its close animation before un-hiding.
-          await sleep(300);
-        } finally {
-          document.documentElement.classList.remove('ytts-busy');
-          releaseFocus();
+      try {
+        const panel = opened.find();
+        if (panel?.getAttribute('visibility') === EXPANDED) {
+          const close = panel.querySelector('#visibility-button button');
+          if (close) close.click();
+          else panel.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN');
         }
+        // Let YouTube finish its close animation before un-hiding.
+        await sleep(300);
+      } finally {
+        document.documentElement.classList.remove('ytts-busy');
+        opened.release();
+        releaseFocus();
       }
     }
+  }
+
+  // Waits for the open native panel's segments and parses them.
+  async function readSegments(prevSignature, signal) {
+    // Wait until segments exist, differ from the previous video's, and stop growing.
+    let last = '';
+    let stableTicks = 0;
+    const ok = await waitFor(() => {
+      const sig = segSignature();
+      if (!sig || sig === prevSignature) { stableTicks = 0; return false; }
+      stableTicks = sig === last ? stableTicks + 1 : 0;
+      last = sig;
+      return stableTicks >= 2;
+    }, 15000, 200, signal);
+    if (!ok) throw new Error('loadFailed');
+
+    const items = parsePanel(transcriptPanel());
+    if (!items.some((i) => i.type === 'seg')) throw new Error('empty');
+
+    return { items, signature: segSignature() };
   }
 
   async function copyText(text) {
